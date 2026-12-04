@@ -2,6 +2,7 @@ package recommend
 
 import (
 	"regexp"
+	"slices"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -173,22 +174,17 @@ func TestGenerateObjectIDIsUniqueUUIDv4(t *testing.T) {
 	}
 }
 
-// TestAllowedRecommendModelStrings asserts baseline membership rather than
-// an exact count/order: the Go client's RecommendModels enum may grow new
-// values (it has in the past - "looking-similar" is documented upstream but
-// not yet present in every client version), and this test should not need
-// updating every time it does.
+// TestAllowedRecommendModelStrings pins the supported models while allowing
+// future SDK additions. Trending Facets is unsupported by the Rules API.
 func TestAllowedRecommendModelStrings(t *testing.T) {
 	values := allowedRecommendModelStrings()
 
-	set := make(map[string]bool, len(values))
-	for _, v := range values {
-		set[v] = true
-	}
-
-	for _, want := range []string{"related-products", "bought-together", "trending-items", "trending-facets"} {
-		if !set[want] {
-			t.Fatalf("allowedRecommendModelStrings() = %v, want it to include %q", values, want)
+	for _, want := range []string{"related-products", "bought-together", "trending-items", "looking-similar"} {
+		if !slices.Contains(values, want) {
+			t.Errorf("allowedRecommendModelStrings() = %v, want it to include %q", values, want)
 		}
+	}
+	if slices.Contains(values, "trending-facets") {
+		t.Errorf("allowedRecommendModelStrings() = %v, want it to exclude %q", values, "trending-facets")
 	}
 }

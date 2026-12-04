@@ -47,7 +47,7 @@ resource "algolia_recommend_rule" "hide_discontinued" {
 
 - `consequence` (String) JSON-encoded effect of the rule (`hide`/`promote`/`params`), e.g. `jsonencode({ hide = [{ objectID = "42" }] })`. Refreshed on read using the same semantic-equality rule as `condition`.
 - `index_name` (String) The index the Recommend rule applies to. Changing this forces replacement.
-- `model` (String) Recommend model the rule applies to. One of: related-products, bought-together, trending-facets, trending-items. Changing this forces replacement.
+- `model` (String) Recommend model the rule applies to. One of: related-products, bought-together, trending-items, looking-similar. Changing this forces replacement.
 
 ### Optional
 

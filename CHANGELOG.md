@@ -1,3 +1,11 @@
+## Unreleased
+
+BUG FIXES:
+
+- **Recommend rule model validation now matches the Rules API.** `algolia_recommend_rule`
+  accepts `looking-similar` and rejects `trending-facets`, which the Rules API has never
+  supported.
+
 ## 1.1.0 (November 23, 2026)
 
 BUG FIXES:
