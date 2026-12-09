@@ -1,0 +1,105 @@
+package collection
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestUpsertCollection(t *testing.T) {
+	id := "448d21ab-5498-47b6-a67e-d284baee65ba"
+	get := "GET /1/collections/" + id
+	const post = "POST /1/collections"
+	for _, tc := range []struct {
+		name     string
+		id       *string
+		missing  bool
+		requests []string
+	}{
+		{"create", nil, false, []string{post}},
+		{"update", &id, false, []string{get, post}},
+		{"missing", &id, true, []string{get}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.Method+" "+r.URL.Path)
+				if tc.missing {
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_, _ = io.WriteString(w, `{"id":"`+id+`"}`)
+			}))
+			defer server.Close()
+			client := NewClient("test", "test", "test")
+			client.baseURL = server.URL
+			result, err := client.UpsertCollection(t.Context(), &UpsertRequest{ID: tc.id})
+			if !slices.Equal(requests, tc.requests) {
+				t.Fatalf("requests: got %v, want %v", requests, tc.requests)
+			}
+			if tc.missing {
+				var apiErr *APIError
+				if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+					t.Fatalf("expected the lookup error, got %v", err)
+				}
+			} else if err != nil || result == nil || result.ID != id {
+				t.Fatalf("unexpected upsert result: %v, %v", result, err)
+			}
+		})
+	}
+}
+
+func TestVerifyIndexWhenGetOmitsIndexName(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("indexName") == "incomplete" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/1/collections" ||
+			q.Get("indexName") != "products" || q.Get("query") != "Featured & more" {
+			t.Errorf("unexpected list request: %s %s", r.Method, r.URL)
+		}
+		switch q.Get("offset") {
+		case "0":
+			_, _ = io.WriteString(w, `{"totalCount":2,"collections":[{"id":"other"}]}`)
+		case "1":
+			_, _ = io.WriteString(w, `{"total":2,"items":[{"id":"target"}]}`)
+		default:
+			http.Error(w, "unexpected offset", http.StatusBadRequest)
+		}
+	}))
+	defer server.Close()
+	client := NewClient("test", "test", "test")
+	client.baseURL = server.URL
+	for _, id := range []string{"target", "missing"} {
+		err := client.verifyIndex(t.Context(), "products", &CollectionResponse{ID: id, Name: "Featured & more"})
+		if (err == nil) != (id == "target") {
+			t.Errorf("verifyIndex(%q): %v", id, err)
+		}
+	}
+	err := client.verifyIndex(t.Context(), "incomplete", &CollectionResponse{ID: "target"})
+	if err == nil || !strings.Contains(err.Error(), "incomplete Collections list response") {
+		t.Errorf("expected an incomplete-response error, got %v", err)
+	}
+}
+
+func TestCollectionResponseRecordIDs(t *testing.T) {
+	for _, body := range []string{
+		`{"records":["a","b"]}`,
+		`{"records":[{"objectId":"a","extra":"ignored"},{"objectId":"b"}]}`,
+	} {
+		var collection CollectionResponse
+		if err := json.Unmarshal([]byte(body), &collection); err != nil {
+			t.Fatal(err)
+		}
+		if ids := collection.RecordIDs(); !slices.Equal(ids, []string{"a", "b"}) {
+			t.Errorf("%s: got IDs %v", body, ids)
+		}
+	}
+}

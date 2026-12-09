@@ -13,10 +13,10 @@ Manage your [Algolia](https://www.algolia.com/) search infrastructure as code.
 
 Configure Algolia declaratively instead of through the dashboard: index settings and
 replicas, API keys, rules, synonyms, dictionaries, Query Suggestions, Personalization,
-A/B tests, Recommend rules, Compositions, Agent Studio agents, and the whole Ingestion
+A/B tests, Recommend rules, Collections, Compositions, Agent Studio agents, and the whole Ingestion
 pipeline.
 
-**21 resources and 26 data sources.** Every resource supports `terraform import`. Reference
+**22 resources and 27 data sources.** Every resource supports `terraform import`. Reference
 documentation for each is in [`docs/`](docs/): [resources](docs/resources/),
 [data sources](docs/data-sources/).
 
@@ -27,6 +27,7 @@ documentation for each is in [`docs/`](docs/): [resources](docs/resources/),
 | Agent Studio | `algolia_agent`, `algolia_agent_provider` |
 | Relevance | `algolia_query_suggestions`, `algolia_recommend_rule`, `algolia_personalization_strategy`, `algolia_ab_test` |
 | Compositions | `algolia_composition`, `algolia_composition_rule` |
+| Collections | `algolia_collection` |
 | Security | `algolia_allowed_sources` |
 
 Which Algolia APIs are covered, and which are deliberately out of scope, is tracked in
