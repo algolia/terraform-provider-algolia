@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/algolia/algoliasearch-client-go/v4/algolia/search"
+	"github.com/algolia/terraform-provider-algolia/internal/algoliaerr"
 	"github.com/algolia/terraform-provider-algolia/internal/algoliawait"
 	"github.com/algolia/terraform-provider-algolia/internal/provider"
 	"github.com/algolia/terraform-provider-algolia/internal/services/collection"
@@ -34,6 +35,7 @@ func TestAccCollectionPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 	indexName := acctest.RandomWithPrefix("tf-collection-publish")
+	collections := collection.NewClient(appID, apiKey, "terraform-provider-acceptance")
 	base := fmt.Sprintf(`
 resource "algolia_index" "test" {
   name                = %q
@@ -56,13 +58,30 @@ resource "algolia_collection" "test" {
 			Check: func(_ *terraform.State) error {
 				params := search.NewSearchParamsObject().SetFilters("_collections:Featured")
 				req := client.NewApiSearchSingleIndexRequest(indexName).WithSearchParams(search.SearchParamsObjectAsSearchParams(params))
-				return algoliawait.Within(t.Context(), "publication of record "+id+" on "+indexName, 5*time.Minute, func(ctx context.Context) (bool, error) {
+				var hitCount int
+				var expectedRecordFound bool
+				err := algoliawait.Within(t.Context(), "publication of record "+id+" on "+indexName, 5*time.Minute, func(ctx context.Context) (bool, error) {
 					results, err := client.SearchSingleIndex(req, search.WithContext(ctx))
 					if err != nil {
-						return false, err
+						if status, ok := algoliaerr.Status(err); ok {
+							return false, fmt.Errorf("search returned HTTP %d", status)
+						}
+						return false, errors.New("search failed without an HTTP status")
 					}
-					return len(results.Hits) == 1 && results.Hits[0].GetObjectID() == id, nil
+					hitCount = len(results.Hits)
+					expectedRecordFound = false
+					for _, hit := range results.Hits {
+						if hit.GetObjectID() == id {
+							expectedRecordFound = true
+							break
+						}
+					}
+					return hitCount == 1 && expectedRecordFound, nil
 				})
+				if err != nil {
+					return fmt.Errorf("%w; last hit count: %d, expected record found: %t; %s", err, hitCount, expectedRecordFound, collections.TestPublicationStatus(t.Context(), indexName))
+				}
+				return nil
 			},
 		}
 	}
@@ -74,7 +93,6 @@ resource "algolia_collection" "test" {
 			{
 				Config: base,
 				Check: func(_ *terraform.State) error {
-					collections := collection.NewClient(appID, apiKey, "terraform-provider-acceptance")
 					t.Cleanup(func() {
 						ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 						defer cancel()
