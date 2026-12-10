@@ -51,7 +51,7 @@ resource "algolia_collection" "featured" {
 
 ### Optional
 
-- `commit` (Boolean) Queue publication for the whole index, including pending changes to other Collections. Defaults to true. Set to false to save or delete without requesting publication. If a save succeeded but publication failed, a clean plan won't retry it. To retry, apply with `commit = false`, then with `commit = true`. To resend removals, use the previous record selection in the first apply and the desired selection in the second.
+- `commit` (Boolean) Queue publication for the whole index, including pending changes to other Collections. Defaults to true. Set to false to save or delete without requesting publication. If a save succeeded but publication failed, a clean plan won't retry it. To retry, apply with `commit = false`, then with `commit = true`. To resend removals, ask everyone who publishes this index to pause and wait for queued jobs to finish. Restore the previous selection in the first apply, then the desired selection in the second. Keep other publishers paused until you confirm the desired selection was saved, even if the second apply was interrupted.
 - `conditions` (Block, Optional) Filter rules selecting records. Each `facet_filter`/`numeric_filter` block is AND-ed with its siblings; items inside `filters` are OR-ed with each other. (see [below for nested schema](#nestedblock--conditions))
 - `deletion_protection` (Boolean) When true, prevents accidental deletion of the collection. Must be set to false and applied before destroying.
 - `description` (String) Free-form description. Omit to keep the current description, or set to an empty string to clear the text.
@@ -76,7 +76,7 @@ Optional:
 
 Required:
 
-- `filters` (List of String) Filter expressions to OR together. Each must match the grammar: <attribute>:<value>, e.g. brand:Apple.
+- `filters` (List of String) Filter expressions to OR together. Each must match the grammar: `<attribute>:<value>`, e.g. `brand:Apple`.
 
 
 <a id="nestedblock--conditions--numeric_filter"></a>
@@ -84,7 +84,7 @@ Required:
 
 Required:
 
-- `filters` (List of String) Filter expressions to OR together. Each must match the grammar: <attribute><op><number> (op in <, <=, =, >=, >) or <attribute>:<n> TO <n>.
+- `filters` (List of String) Filter expressions to OR together. Each must match the grammar: `<attribute><op><number>` (operator: `<`, `<=`, `=`, `>=`, `>`) or `<attribute>:<n> TO <n>`.
 
 ## Import
 

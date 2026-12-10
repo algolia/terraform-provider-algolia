@@ -86,7 +86,7 @@ func (c *Client) do(req *http.Request, result any) error {
 		const maxErrorBytes = 4096
 		body, err := io.ReadAll(io.LimitReader(resp.Body, maxErrorBytes+1))
 		if err != nil {
-			return fmt.Errorf("reading error response (HTTP %d): %w", resp.StatusCode, err)
+			return &APIError{StatusCode: resp.StatusCode, Body: "could not read error response: " + err.Error()}
 		}
 		detail := strconv.QuoteToGraphic(string(body[:min(len(body), maxErrorBytes)]))
 		if len(body) > maxErrorBytes {

@@ -7,11 +7,15 @@ import (
 	"net/http"
 	"os"
 	"testing"
+	"time"
 
+	"github.com/algolia/algoliasearch-client-go/v4/algolia/search"
+	"github.com/algolia/terraform-provider-algolia/internal/algoliawait"
 	"github.com/algolia/terraform-provider-algolia/internal/provider"
 	"github.com/algolia/terraform-provider-algolia/internal/services/collection"
 	"github.com/hashicorp/terraform-plugin-framework/providerserver"
 	"github.com/hashicorp/terraform-plugin-go/tfprotov6"
+	"github.com/hashicorp/terraform-plugin-testing/compare"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/knownvalue"
@@ -19,6 +23,77 @@ import (
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 	"github.com/hashicorp/terraform-plugin-testing/tfjsonpath"
 )
+
+func TestAccCollectionPublication(t *testing.T) {
+	appID, apiKey := os.Getenv("ALGOLIA_APP_ID"), os.Getenv("ALGOLIA_API_KEY")
+	if appID == "" || apiKey == "" {
+		t.Skip("ALGOLIA_APP_ID and ALGOLIA_API_KEY must be set for acceptance tests")
+	}
+	client, err := search.NewClient(appID, apiKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexName := acctest.RandomWithPrefix("tf-collection-publish")
+	base := fmt.Sprintf(`
+resource "algolia_index" "test" {
+  name                = %q
+  deletion_protection = false
+  faceting { attributes_for_faceting = ["searchable(_collections)"] }
+}
+`, indexName)
+	collectionID := statecheck.CompareValue(compare.ValuesSame())
+	publish := func(id string) resource.TestStep {
+		return resource.TestStep{
+			Config: base + fmt.Sprintf(`
+resource "algolia_collection" "test" {
+  name                = "Featured"
+  index_name          = algolia_index.test.name
+  records             = [%q]
+  deletion_protection = false
+}
+`, id),
+			ConfigStateChecks: []statecheck.StateCheck{collectionID.AddStateValue("algolia_collection.test", tfjsonpath.New("id"))},
+			Check: func(_ *terraform.State) error {
+				params := search.NewSearchParamsObject().SetFilters("_collections:Featured")
+				req := client.NewApiSearchSingleIndexRequest(indexName).WithSearchParams(search.SearchParamsObjectAsSearchParams(params))
+				return algoliawait.Within(t.Context(), "publication of record "+id+" on "+indexName, 5*time.Minute, func(ctx context.Context) (bool, error) {
+					results, err := client.SearchSingleIndex(req, search.WithContext(ctx))
+					if err != nil {
+						return false, err
+					}
+					return len(results.Hits) == 1 && results.Hits[0].GetObjectID() == id, nil
+				})
+			},
+		}
+	}
+	resource.Test(t, resource.TestCase{
+		ProtoV6ProviderFactories: map[string]func() (tfprotov6.ProviderServer, error){
+			"algolia": providerserver.NewProtocol6WithError(provider.New("test")()),
+		},
+		Steps: []resource.TestStep{
+			{
+				Config: base,
+				Check: func(_ *terraform.State) error {
+					collections := collection.NewClient(appID, apiKey, "terraform-provider-acceptance")
+					t.Cleanup(func() {
+						ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+						defer cancel()
+						if err := collections.RemoveTestConnector(ctx, indexName); err != nil {
+							t.Errorf("cleaning up connector for %s: %v", indexName, err)
+						}
+					})
+					_, err := client.SaveObjects(indexName, []map[string]any{
+						{"objectID": "a", "name": "Apple"},
+						{"objectID": "b", "name": "Banana"},
+					}, search.WithWaitForTasks(true))
+					return err
+				},
+			},
+			publish("a"),
+			publish("b"),
+		},
+	})
+}
 
 func TestAccCollection(t *testing.T) {
 	appID, apiKey := os.Getenv("ALGOLIA_APP_ID"), os.Getenv("ALGOLIA_API_KEY")

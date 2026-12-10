@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource"
@@ -32,7 +33,7 @@ func TestDeleteReportsUncommittedDeletion(t *testing.T) {
 			client.baseURL = server.URL
 			state := tfsdk.State{Schema: collectionResourceSchema()}
 			model := CollectionResourceModel{
-				ID: types.StringValue("test"), Commit: types.BoolValue(true), DeletionProtection: types.BoolValue(false),
+				ID: types.StringValue("test"), IndexName: types.StringValue("products"), Commit: types.BoolValue(true), DeletionProtection: types.BoolValue(false),
 				Records: types.SetNull(types.StringType), Conditions: types.ObjectNull(conditionsAttrTypes),
 			}
 			if d := state.Set(t.Context(), &model); d.HasError() {
@@ -42,6 +43,9 @@ func TestDeleteReportsUncommittedDeletion(t *testing.T) {
 			(&collectionResource{client: client}).Delete(t.Context(), resource.DeleteRequest{State: state}, &resp)
 			if resp.Diagnostics.HasError() || (resp.Diagnostics.WarningsCount() == 1) != tc.warn {
 				t.Fatalf("unexpected diagnostics: %v", resp.Diagnostics)
+			}
+			if tc.warn && !strings.Contains(resp.Diagnostics[0].Detail(), `publish pending Collections changes on index "products"`) {
+				t.Fatalf("warning did not identify the index to publish: %v", resp.Diagnostics)
 			}
 		})
 	}

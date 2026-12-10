@@ -1,15 +1,68 @@
 package collection
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/algolia/terraform-provider-algolia/internal/algoliawait"
 )
+
+// Publication provisions a connector that outlives the Collection and its index.
+func (c *Client) RemoveTestConnector(ctx context.Context, indexName string) error {
+	path := "/1/collections/" + url.PathEscape(indexName) + "/connector"
+	for _, method := range []string{http.MethodPut, http.MethodDelete} {
+		var body any
+		if method == http.MethodPut {
+			body = map[string]bool{"enabled": false}
+		}
+		err := algoliawait.Within(ctx, "connector cleanup on "+indexName, 2*time.Minute, func(ctx context.Context) (bool, error) {
+			req, err := c.newRequest(ctx, method, path, body)
+			if err != nil {
+				return false, err
+			}
+			err = c.do(req, nil)
+			var apiErr *APIError
+			if errors.As(err, &apiErr) {
+				switch status := apiErr.StatusCode; {
+				case status == http.StatusNotFound:
+					return true, nil
+				case status == http.StatusConflict, status == http.StatusTooManyRequests, status >= 500 && status < 600:
+					return false, nil
+				}
+			}
+			return err == nil, err
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func TestGetCollectionPreservesStatusWhenBodyIsTruncated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Length", "100")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = io.WriteString(w, "partial")
+	}))
+	defer server.Close()
+	client := NewClient("test", "test", "test")
+	client.baseURL = server.URL
+	_, err := client.GetCollection(t.Context(), "missing")
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusNotFound {
+		t.Fatalf("expected 404, got %v", err)
+	}
+}
 
 func TestUpsertCollection(t *testing.T) {
 	id := "448d21ab-5498-47b6-a67e-d284baee65ba"

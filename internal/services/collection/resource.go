@@ -208,7 +208,7 @@ func (r *collectionResource) Delete(ctx context.Context, req resource.DeleteRequ
 		return
 	}
 	if commit && strings.Contains(message, "not committed") {
-		resp.Diagnostics.AddWarning("Collection deleted but not published", message)
+		resp.Diagnostics.AddWarning("Collection deleted but not published", fmt.Sprintf("%s Ask an index owner to publish pending Collections changes on index %q. Running terraform destroy again will not retry publication.", message, state.IndexName.ValueString()))
 	}
 }
 

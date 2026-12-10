@@ -57,7 +57,7 @@ func collectionResourceSchema() schema.Schema {
 				},
 			},
 			"commit": schema.BoolAttribute{
-				Description: "Queue publication for the whole index, including pending changes to other Collections. Defaults to true. Set to false to save or delete without requesting publication. If a save succeeded but publication failed, a clean plan won't retry it. To retry, apply with `commit = false`, then with `commit = true`. To resend removals, use the previous record selection in the first apply and the desired selection in the second.",
+				Description: "Queue publication for the whole index, including pending changes to other Collections. Defaults to true. Set to false to save or delete without requesting publication. If a save succeeded but publication failed, a clean plan won't retry it. To retry, apply with `commit = false`, then with `commit = true`. To resend removals, ask everyone who publishes this index to pause and wait for queued jobs to finish. Restore the previous selection in the first apply, then the desired selection in the second. Keep other publishers paused until you confirm the desired selection was saved, even if the second apply was interrupted.",
 				Optional:    true,
 				Computed:    true,
 				Default:     booldefault.StaticBool(true),
@@ -79,9 +79,9 @@ func collectionResourceSchema() schema.Schema {
 			"conditions": schema.SingleNestedBlock{
 				Description: "Filter rules selecting records. Each `facet_filter`/`numeric_filter` block is AND-ed with its siblings; items inside `filters` are OR-ed with each other.",
 				Blocks: map[string]schema.Block{
-					"facet_filter": filterGroupBlockSchema("<attribute>:<value>, e.g. brand:Apple",
+					"facet_filter": filterGroupBlockSchema("`<attribute>:<value>`, e.g. `brand:Apple`",
 						validateAfterTrim{stringvalidator.RegexMatches(facetFilterRegex, "expected <attribute>:<value>")}),
-					"numeric_filter": filterGroupBlockSchema("<attribute><op><number> (op in <, <=, =, >=, >) or <attribute>:<n> TO <n>",
+					"numeric_filter": filterGroupBlockSchema("`<attribute><op><number>` (operator: `<`, `<=`, `=`, `>=`, `>`) or `<attribute>:<n> TO <n>`",
 						stringvalidator.RegexMatches(numericFilterRegex, "expected a numeric comparison or range")),
 				},
 			},
