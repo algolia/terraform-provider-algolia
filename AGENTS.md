@@ -82,7 +82,7 @@ This is a Terraform provider built on the **Terraform Plugin Framework** (not th
 
 - `main.go` - entry point, serves the provider via `providerserver.Serve`
 - `internal/provider/` - provider definition (schema, configure, resource and data source registration)
-- `internal/services/` - one package per API surface, sixteen of them today. Fifteen expose Terraform resources or data sources; `crawler` holds only an HTTP client, because the crawler was descoped on 2026-07-18 and no crawler resource is planned. The provider's `crawler_user_id` and `crawler_api_key` attributes are deprecated and configure nothing, which `internal/provider/provider.go` says at the point of declaration. Do not build on them.
+- `internal/services/` - one package per API surface. All except `crawler` expose Terraform resources or data sources; `crawler` holds only an HTTP client, because the crawler was descoped on 2026-07-18 and no crawler resource is planned. The provider's `crawler_user_id` and `crawler_api_key` attributes are deprecated and configure nothing, which `internal/provider/provider.go` says at the point of declaration. Do not build on them.
 
 Five shared packages carry conventions rather than API surface, and a new resource should reach for them instead of re-implementing:
 
@@ -112,7 +112,7 @@ Three files in `index` hold rules rather than plumbing, and are worth reading be
 
 **JSON-encoded fields:** Complex nested types (`decompounded_attributes`, `custom_normalization`, `user_data`, `semantic_search`, `re_ranking_apply_filter`) are stored as JSON-encoded `types.String` in Terraform state.
 
-**Deletion protection:** nine resources carry `deletion_protection`, defaulting to true. See the dedicated section below for which resources get it and why the others do not.
+**Deletion protection:** `deletion_protection` defaults to true. See the dedicated section below for which resources get it and why the others do not.
 
 **Settings-as-index:** Algolia auto-creates an index on the first `SetSettings` call; there is no separate "create index" API. Two consequences worth holding on to. Writing settings to an index that has just been deleted **recreates it**, which is how an overeager unlink resurrected a primary that the same destroy had removed. And the wait after a write is `waitForSettingsWrite`, not a plain task wait: Algolia restarts an index's task queue when another write turns that index into a replica, which voids the task ID even though the write landed, so a wait that stops progressing re-sends the write rather than burning its whole budget. Both behaviours look like complexity worth tidying away. They are not.
 
@@ -148,9 +148,10 @@ Two smaller rules complete it. Concurrent writes to one primary are serialised b
 
 `internal/deletionprotection` provides the `deletion_protection` attribute, and the rule that an **absent value means protected**. Algolia does not store the flag, so state written before the attribute existed carries no value, and reading that as "unprotected" would destroy exactly what the attribute was added to guard.
 
-Nine resources carry it today, for three different reasons:
+These resources carry it:
 
 - `algolia_api_key`, because its id *is* the credential, so a replacement is a different secret and everything holding the old one breaks at once.
+- `algolia_collection`, because recreating a Collection generates a new UUID and does not restore references to the original one.
 - The five `algolia_ingestion_*` resources, because they carry live pipelines and a destroyed task stops moving data.
 - `algolia_index`, `algolia_virtual_index` and `algolia_agent`, because the records or configuration behind them are not reconstructible from the Terraform configuration alone.
 

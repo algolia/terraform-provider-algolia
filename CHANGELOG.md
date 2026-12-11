@@ -1,5 +1,13 @@
 ## Unreleased
 
+FEATURES:
+
+- Manage individual Collections with `algolia_collection`, or read an existing
+  Collection by ID with the `algolia_collection` data source. Other Collections
+  on the same index remain independently managed, but publication is index-wide.
+  Set `commit = false` to save without publishing pending changes. To destroy a managed
+  Collection, apply `deletion_protection = false` first.
+
 BUG FIXES:
 
 - **Recommend rule model validation now matches the Rules API.** `algolia_recommend_rule`

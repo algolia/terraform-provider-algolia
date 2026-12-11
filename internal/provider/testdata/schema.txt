@@ -119,6 +119,23 @@ resource algolia_api_key
   query_parameters tftypes.String [optional]
   referers tftypes.Set[tftypes.String] [optional]
 
+resource algolia_collection
+  schema version 0
+  commit tftypes.Bool [optional computed]
+  created_at tftypes.String [computed]
+  deletion_protection tftypes.Bool [optional computed]
+  description tftypes.String [optional computed]
+  id tftypes.String [computed]
+  index_name tftypes.String [required]
+  name tftypes.String [required]
+  records tftypes.Set[tftypes.String] [optional]
+  updated_at tftypes.String [computed]
+  block conditions (SINGLE)
+    block facet_filter (LIST)
+      filters tftypes.List[tftypes.String] [required]
+    block numeric_filter (LIST)
+      filters tftypes.List[tftypes.String] [required]
+
 resource algolia_composition
   schema version 0
   behavior tftypes.String [required]
@@ -608,6 +625,20 @@ data source algolia_clusters
   clusters object(LIST) [computed]
     cluster_name tftypes.String [computed]
   id tftypes.String [computed]
+
+data source algolia_collection
+  schema version 0
+  conditions object(SINGLE) [computed]
+    facet_filter object(LIST) [computed]
+      filters tftypes.List[tftypes.String] [computed]
+    numeric_filter object(LIST) [computed]
+      filters tftypes.List[tftypes.String] [computed]
+  created_at tftypes.String [computed]
+  description tftypes.String [computed]
+  id tftypes.String [required]
+  name tftypes.String [computed]
+  records tftypes.Set[tftypes.String] [computed]
+  updated_at tftypes.String [computed]
 
 data source algolia_composition
   schema version 0

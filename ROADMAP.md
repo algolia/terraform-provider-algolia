@@ -48,6 +48,7 @@ A Terraform provider manages **declarative, persistent configuration** with a cr
 | **recommend**: recommend rules | resource + data source | ✅ `algolia_recommend_rule` |
 | **recommend**: get recommendations | out of scope (data-plane) | not planned |
 | **composition**: compositions + composition rules | resource + data source | ✅ `algolia_composition`, `algolia_composition_rule` |
+| **Collections** (Experience Management API, outside the Go client) | resource + data source | ✅ `algolia_collection` |
 | **crawler** | ~~resource + data source~~ | 🚫 Won't do (descoped 2026-07-18). An HTTP client for it exists under `internal/services/crawler/`, but no resource is built on it and none is planned. |
 | **analytics** | ~~data source only~~ | 🚫 Won't do (descoped 2026-07-18): runtime reporting, a poor fit for Terraform state. |
 | **monitoring** | ~~data source only~~ | 🚫 Won't do (descoped 2026-07-18): runtime reporting, a poor fit for Terraform state. |

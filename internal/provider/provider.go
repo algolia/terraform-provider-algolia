@@ -21,6 +21,7 @@ import (
 	"github.com/algolia/terraform-provider-algolia/internal/services/agentprovider"
 	"github.com/algolia/terraform-provider-algolia/internal/services/allowedsources"
 	"github.com/algolia/terraform-provider-algolia/internal/services/apikey"
+	"github.com/algolia/terraform-provider-algolia/internal/services/collection"
 	"github.com/algolia/terraform-provider-algolia/internal/services/composition"
 	"github.com/algolia/terraform-provider-algolia/internal/services/crawler"
 	"github.com/algolia/terraform-provider-algolia/internal/services/dictionary"
@@ -208,6 +209,7 @@ func (p *algoliaProvider) Resources(_ context.Context) []func() resource.Resourc
 		agent.NewResource,
 		agentprovider.NewResource,
 		apikey.NewResource,
+		collection.NewResource,
 		rule.NewResource,
 		synonym.NewResource,
 		dictionary.NewResource,
@@ -237,6 +239,7 @@ func (p *algoliaProvider) DataSources(_ context.Context) []func() datasource.Dat
 		agentprovider.NewDataSource,
 		agentprovider.NewModelsDataSource,
 		apikey.NewDataSource,
+		collection.NewDataSource,
 		apikey.NewKeysDataSource,
 		rule.NewDataSource,
 		synonym.NewDataSource,

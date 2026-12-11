@@ -26,6 +26,7 @@ Notes on the less obvious ones:
 - `algolia_dictionary_entry` takes `<dictionary>/<entry>`, as in `stopwords/my-stopword`,
   where the first segment is a dictionary rather than an index.
 - `algolia_composition_rule` takes `<composition>/<rule>`, likewise not an index.
+- `algolia_collection` takes `<index>/<collection_uuid>`.
 - `algolia_allowed_sources` and `algolia_dictionary_settings` are per-application
   singletons, so the id is the application id.
 

@@ -54,7 +54,7 @@ region-routed and fail without it.
 ## Rules that stop a configuration working
 
 **`deletion_protection` defaults to `true`** on `algolia_index`, `algolia_virtual_index`,
-`algolia_agent`, `algolia_api_key` and the five `algolia_ingestion_*` resources. A
+`algolia_agent`, `algolia_api_key`, `algolia_collection` and the five `algolia_ingestion_*` resources. A
 `terraform destroy` refuses until the attribute is set to `false` **and applied** in a
 separate step. When writing a configuration meant to be torn down, such as an example or a
 test fixture, set `deletion_protection = false` from the start.
