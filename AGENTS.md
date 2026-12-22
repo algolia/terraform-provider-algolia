@@ -177,11 +177,9 @@ and therefore run only on a push to `main`. Do not widen those triggers to pull 
 
 ### Cutting a release
 
-The checked-in installation examples pin an exact provider version so copied configurations resolve to the provider release their documentation describes. Before tagging:
+When asked for release notes, write `RELEASE_NOTES.md` starting with `# vx.y.z`. Use the Unreleased changelog and merged PRs since the last tag. Follow recent GitHub releases: summary, upgrade steps if needed, user-facing changes with PR numbers. Leave the comparison link to the script and stop for review.
 
-1. Run `make prepare-release VERSION=x.y.z`. It checks that the version is newer than the latest stable Git tag, dates the changelog, updates every checked-in version example, regenerates the provider documentation, and fails if a tracked release pin was missed. Read the resulting diff rather than treating the command as approval to release.
-2. Confirm the Tests workflow is green for the commit you are about to tag: the release workflow refuses to build otherwise.
-3. Tag and push. Then install from the published release into a scratch mirror and run `terraform init` plus an `apply` against a disposable application, because the release artifact is the one thing no test in this repo exercises.
+See [RELEASING.md](RELEASING.md) for the maintainer steps. If CI needs a code fix, merge it from `release/vx.y.z` so `make tag` picks up the corrected commit. After publishing, test the provider with `terraform init` and `terraform apply` against a disposable application.
 
 GoReleaser signs each release's `SHA256SUMS`, not the individual archives, with the key in the `GPG_PRIVATE_KEY` and `PASSPHRASE` secrets; `INSTALL.md` records its fingerprint. When rotating it, publish the new public half to a keyserver *before* the release that uses it, or the signature it ships cannot be checked by anyone.
 

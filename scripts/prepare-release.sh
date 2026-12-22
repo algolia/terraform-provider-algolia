@@ -6,11 +6,16 @@ if [[ $# -ne 1 || ! "$1" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ 
   exit 1
 fi
 
-repo_root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$(dirname "$0")/.."
 version="$1"
+git fetch origin main --tags
+if [[ $(git branch --show-current) != main || $(git rev-parse HEAD) != "$(git rev-parse FETCH_HEAD)" ]]; then
+  echo "start from an up-to-date main branch" >&2
+  exit 1
+fi
 release_date=$(date '+%B %e, %Y' | sed 's/  / /g')
 previous_version=$(
-  git -C "$repo_root" tag --list 'v*' --sort=-version:refname |
+  git tag --list 'v*' --sort=-version:refname |
     awk '/^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/ {
       sub(/^v/, "")
       print
@@ -35,20 +40,29 @@ if ! version_is_greater "$version" "$previous_version"; then
   echo "$version must be greater than the current release $previous_version" >&2
   exit 1
 fi
-if [[ $(sed -n '1p' "$repo_root/CHANGELOG.md") != "## Unreleased" ]]; then
+if [[ $(head -n 1 CHANGELOG.md) != "## Unreleased" ]]; then
   echo "CHANGELOG.md must start with ## Unreleased" >&2
   exit 1
 fi
-if grep -q "^## $version " "$repo_root/CHANGELOG.md"; then
+if grep -q "^## ${version//./\\.} " CHANGELOG.md; then
   echo "CHANGELOG.md already contains release $version" >&2
   exit 1
 fi
-if git -C "$repo_root" rev-parse --quiet --verify "refs/tags/v$version" >/dev/null; then
-  echo "tag v$version already exists" >&2
+if [[ -n $(git status --porcelain -- . ':!RELEASE_NOTES.md') ]]; then
+  echo "release preparation requires a clean worktree" >&2
   exit 1
 fi
-if [[ -n $(git -C "$repo_root" status --porcelain) ]]; then
-  echo "release preparation requires a clean worktree" >&2
+if [[ -f RELEASE_NOTES.md && -n $(git status --porcelain -- RELEASE_NOTES.md) ]]; then
+  if [[ $(head -n 1 RELEASE_NOTES.md) != "# v$version" ]]; then
+    echo "start RELEASE_NOTES.md with # v$version" >&2
+    exit 1
+  fi
+  changes=$(tail -n +2 RELEASE_NOTES.md)
+else
+  changes=$(awk 'NR == 1 {next} /^## / {exit} {print}' CHANGELOG.md)
+fi
+if [[ ! $changes =~ [^[:space:]] ]]; then
+  echo "add release notes to RELEASE_NOTES.md or CHANGELOG.md" >&2
   exit 1
 fi
 
@@ -62,51 +76,38 @@ version_files=(
   skills/algolia-terraform-provider/SKILL.md
 )
 
-for relative_path in "${version_files[@]}"; do
-  if ! grep -Eq "^[[:space:]]*version[[:space:]]*=[[:space:]]*\"${previous_version//./\\.}\"" \
-    "$repo_root/$relative_path"; then
-    echo "$relative_path does not pin the current release $previous_version" >&2
+for file in "${version_files[@]}"; do
+  if ! grep -Eq "^[[:space:]]*version[[:space:]]*=[[:space:]]*\"${previous_version//./\\.}\"" "$file"; then
+    echo "$file does not pin the current release $previous_version" >&2
     exit 1
   fi
 done
 
+notes_dir=$(mktemp -d)
+notes="$notes_dir/RELEASE_NOTES.md"
 rollback() {
-  git -C "$repo_root" restore -- CHANGELOG.md docs "${version_files[@]}"
-  rm -f "$repo_root/CHANGELOG.md.tmp"
+  git restore --source=HEAD --staged --worktree -- CHANGELOG.md docs "${version_files[@]}"
+  rm -f CHANGELOG.md.tmp
+  rm -rf "$notes_dir"
 }
-rollback_on_failure() {
-  local status=$?
-  if ((status != 0)); then
-    rollback
-  fi
-}
-trap rollback_on_failure EXIT
+trap rollback EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-for relative_path in "${version_files[@]}"; do
-  file="$repo_root/$relative_path"
+for file in "${version_files[@]}"; do
   sed -i.bak "s/${previous_version//./\\.}/$version/g" "$file"
   rm "$file.bak"
 done
 
-changelog_tmp="$repo_root/CHANGELOG.md.tmp"
 awk -v heading="## $version ($release_date)" 'NR == 1 { print heading; next } { print }' \
-  "$repo_root/CHANGELOG.md" >"$changelog_tmp"
-mv "$changelog_tmp" "$repo_root/CHANGELOG.md"
+  CHANGELOG.md > CHANGELOG.md.tmp
+mv CHANGELOG.md.tmp CHANGELOG.md
 
-make -C "$repo_root" generate
+make generate
+git add -- CHANGELOG.md docs "${version_files[@]}"
 
-absolute_version_files=()
-for relative_path in "${version_files[@]}"; do
-  absolute_version_files+=("$repo_root/$relative_path")
-done
-if grep -n -F "$previous_version" "${absolute_version_files[@]}" >/dev/null; then
-  echo "a release-version reference was not updated" >&2
-  exit 1
-fi
 if ! grep -Eq "^[[:space:]]*version[[:space:]]*=[[:space:]]*\"${version//./\\.}\"" \
-  "$repo_root/docs/index.md"; then
+  docs/index.md; then
   echo "generated provider documentation does not reference $version" >&2
   exit 1
 fi
@@ -119,8 +120,8 @@ while IFS= read -r -d '' terraform_file; do
     echo "$terraform_file does not pin algolia/algolia to $version" >&2
     exit 1
   fi
-done < <(find "$repo_root/examples" -name '*.tf' -print0)
-remaining_references=$(git -C "$repo_root" grep -l -F "$previous_version" -- \
+done < <(find examples -name '*.tf' -print0)
+remaining_references=$(git grep -l -F "$previous_version" -- \
   README.md INSTALL.md AGENTS.md docs examples skills ':!CHANGELOG.md' || true)
 if [[ -n "$remaining_references" ]]; then
   echo "the previous release version remains outside CHANGELOG.md:" >&2
@@ -128,6 +129,35 @@ if [[ -n "$remaining_references" ]]; then
   exit 1
 fi
 
-trap - EXIT INT TERM
+cat > "$notes" <<EOF
+# v$version
+$changes
 
-echo "prepared release $version from $previous_version; review the diff before committing"
+[Full changelog](https://github.com/algolia/terraform-provider-algolia/compare/v$previous_version...v$version)
+EOF
+
+while true; do
+  git diff --cached -- . ':!RELEASE_NOTES.md'
+  cat "$notes"
+  read -r -p "[y] Sign, push and open PR, [e] edit release notes, [N] cancel: " answer
+  case "$answer" in
+    y|Y)
+      [[ $(head -n 1 "$notes") == "# v$version" ]] && break
+      echo "Edit the notes to restore the heading: # v$version" >&2
+      ;;
+    e|E) sh -c "$(git var GIT_EDITOR) \"\$1\"" sh "$notes" ;;
+    n|N|"") exit 0 ;;
+  esac
+done
+
+branch="release/v$version"
+title="chore(release): prepare v$version"
+git switch -c "$branch"
+trap - EXIT INT TERM
+mv "$notes" RELEASE_NOTES.md
+rm -rf "$notes_dir"
+git add -- RELEASE_NOTES.md
+git commit -S -m "$title"
+git push -u origin "$branch"
+gh pr create --base main --head "$branch" --title "$title" --body-file RELEASE_NOTES.md
+echo "After merging the PR, run: make tag VERSION=$version"
