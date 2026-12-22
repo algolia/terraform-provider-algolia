@@ -1,4 +1,4 @@
-"""Check the tagged commit's Tests run before signing a release."""
+"""Check the release commit's Tests run."""
 
 import json
 import os
@@ -10,9 +10,11 @@ import time
 REQUIRED_JOBS = ("Build", "Lint", "Unit Tests", "Acceptance Tests", "E2E Tests")
 
 
-def gh(*args):
+def api(path, items, *flags):
+    cmd = ["gh", "api", f"repos/{os.environ['GH_REPO']}/actions/{path}",
+           *flags, "--jq", f".{items}[] | @json"]
     try:
-        return json.loads(subprocess.check_output(["gh", *args]))
+        return [json.loads(line) for line in subprocess.check_output(cmd).splitlines()]
     except subprocess.CalledProcessError as error:
         raise SystemExit(f"GitHub CLI failed with exit code {error.returncode}. See its error above.") from None
     except json.JSONDecodeError:
@@ -20,46 +22,41 @@ def gh(*args):
 
 
 def verify_jobs(run):
-    path = f"repos/{os.environ['GH_REPO']}/actions/runs/{run['databaseId']}"
+    path = f"runs/{run['id']}"
     remaining = set(REQUIRED_JOBS)
     # A partial rerun keeps successful jobs from earlier attempts.
-    for attempt in range(run["attempt"], 0, -1):
-        pages = gh("api", "--paginate", "--slurp", f"{path}/attempts/{attempt}/jobs")
-        jobs = [job for page in pages for job in page["jobs"]]
+    for attempt in range(run["run_attempt"], 0, -1):
+        jobs = api(f"{path}/attempts/{attempt}/jobs", "jobs", "--paginate")
         for name in sorted(remaining):
             results = [job["conclusion"] for job in jobs if job["name"] == name]
             if not results:
                 continue
             if results != ["success"]:
-                raise SystemExit(f"Expected one successful {name} job, got {results}: {run['url']}")
+                raise SystemExit(f"Expected one successful {name} job, got {results}: {run['html_url']}")
             remaining.remove(name)
         if not remaining:
             return
-    raise SystemExit(f"Missing required jobs: {', '.join(sorted(remaining))}: {run['url']}")
+    raise SystemExit(f"Missing required jobs: {', '.join(sorted(remaining))}: {run['html_url']}")
 
 
 def main():
     sha = os.environ["SHA"]
-    # A tag pushed just after a merge may arrive before Tests finishes.
-    deadline = time.monotonic() + 25 * 60
+    deadline = time.monotonic() + 45 * 60
     while True:
-        runs = gh(
-            "run", "list", "--workflow=test.yml", "--commit", sha,
-            "--branch", "main", "--event", "push", "--limit", "1",
-            "--json", "status,conclusion,databaseId,attempt,url",
+        runs = api(
+            f"workflows/test.yml/runs?branch=main&event=push&head_sha={sha}&per_page=1",
+            "workflow_runs",
         )
         status = runs[0]["status"] if runs else "not listed yet"
         if status == "completed":
             run = runs[0]
             if run["conclusion"] != "success":
-                raise SystemExit(f"Tests for {sha} concluded '{run['conclusion']}': {run['url']}")
+                raise SystemExit(f"Tests for {sha} concluded '{run['conclusion']}': {run['html_url']}")
             verify_jobs(run)
             print(f"All required Tests jobs passed for {sha}.")
             return
         if time.monotonic() >= deadline:
-            if not runs:
-                raise SystemExit(f"No Tests run after 25 minutes. Was {sha} pushed to main?")
-            raise SystemExit(f"Tests still {status} after 25 minutes. Retry after {runs[0]['url']} finishes.")
+            raise SystemExit(f"Timed out waiting for Tests on {sha}: {status}")
         print(f"Tests for {sha}: {status}. Waiting 30 seconds.", flush=True)
         time.sleep(30)
 
