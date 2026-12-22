@@ -83,17 +83,14 @@ for file in "${version_files[@]}"; do
   fi
 done
 
+notes_dir=$(mktemp -d)
+notes="$notes_dir/RELEASE_NOTES.md"
 rollback() {
-  git restore -- CHANGELOG.md docs "${version_files[@]}"
+  git restore --source=HEAD --staged --worktree -- CHANGELOG.md docs "${version_files[@]}"
   rm -f CHANGELOG.md.tmp
+  rm -rf "$notes_dir"
 }
-rollback_on_failure() {
-  local status=$?
-  if ((status != 0)); then
-    rollback
-  fi
-}
-trap rollback_on_failure EXIT
+trap rollback EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
@@ -107,6 +104,7 @@ awk -v heading="## $version ($release_date)" 'NR == 1 { print heading; next } { 
 mv CHANGELOG.md.tmp CHANGELOG.md
 
 make generate
+git add -- CHANGELOG.md docs "${version_files[@]}"
 
 if ! grep -Eq "^[[:space:]]*version[[:space:]]*=[[:space:]]*\"${version//./\\.}\"" \
   docs/index.md; then
@@ -131,33 +129,34 @@ if [[ -n "$remaining_references" ]]; then
   exit 1
 fi
 
-branch="release/v$version"
-title="chore(release): prepare v$version"
-git switch -c "$branch"
-trap - EXIT INT TERM
-
-cat > RELEASE_NOTES.md <<EOF
+cat > "$notes" <<EOF
 # v$version
 $changes
 
 [Full changelog](https://github.com/algolia/terraform-provider-algolia/compare/v$previous_version...v$version)
 EOF
 
-git add -- CHANGELOG.md docs "${version_files[@]}"
 while true; do
-  git add -- RELEASE_NOTES.md
-  git diff --cached
+  git diff --cached -- . ':!RELEASE_NOTES.md'
+  cat "$notes"
   read -r -p "[y] Sign, push and open PR, [e] edit release notes, [N] cancel: " answer
   case "$answer" in
     y|Y)
-      [[ $(head -n 1 RELEASE_NOTES.md) == "# v$version" ]] && break
+      [[ $(head -n 1 "$notes") == "# v$version" ]] && break
       echo "Edit the notes to restore the heading: # v$version" >&2
       ;;
-    e|E) sh -c "$(git var GIT_EDITOR) RELEASE_NOTES.md" ;;
-    *) exit 0 ;;
+    e|E) sh -c "$(git var GIT_EDITOR) \"\$1\"" sh "$notes" ;;
+    n|N|"") exit 0 ;;
   esac
 done
 
+branch="release/v$version"
+title="chore(release): prepare v$version"
+git switch -c "$branch"
+trap - EXIT INT TERM
+mv "$notes" RELEASE_NOTES.md
+rm -rf "$notes_dir"
+git add -- RELEASE_NOTES.md
 git commit -S -m "$title"
 git push -u origin "$branch"
 gh pr create --base main --head "$branch" --title "$title" --body-file RELEASE_NOTES.md
