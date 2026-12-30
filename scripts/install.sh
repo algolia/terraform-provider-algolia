@@ -47,6 +47,7 @@ Options:
   --tag TAG          Release tag to install (default: latest published release,
                      including pre-releases; drafts are skipped)
   --dev-overrides    Use a dev_overrides binary instead of a filesystem mirror
+  --verify-all       Verify all six archives and the registry manifest without installing
   --config PATH      Terraform CLI config file to update
                      (default: $TF_CLI_CONFIG_FILE or ~/.terraformrc)
   --mirror-dir PATH  Filesystem-mirror base dir (default: ~/.terraform.d/plugins)
@@ -64,6 +65,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --tag)           TAG="${2:?--tag needs a value}"; shift 2 ;;
     --dev-overrides) MODE="dev"; shift ;;
+    --verify-all)    MODE="verify"; shift ;;
     --config)        CONFIG_FILE="${2:?--config needs a value}"; shift 2 ;;
     --mirror-dir)    MIRROR_DIR="${2:?--mirror-dir needs a value}"; shift 2 ;;
     --bin-dir)       BIN_DIR="${2:?--bin-dir needs a value}"; shift 2 ;;
@@ -111,19 +113,19 @@ VERSION="${TAG#v}"
 ZIP="terraform-provider-algolia_${VERSION}_${os}_${arch}.zip"
 SUMS="terraform-provider-algolia_${VERSION}_SHA256SUMS"
 SIGNATURE="$SUMS.sig"
-info "Installing $REPO $TAG ($os/$arch)"
+info "Checking $REPO $TAG ($os/$arch)"
 
 download_and_verify() {
   TMP=$(mktemp -d)
   trap 'rm -rf "$TMP"' EXIT
 
-  info "Downloading release archive and integrity files..."
-  gh release download "$TAG" --repo "$REPO" --pattern "$ZIP" --dir "$TMP" --clobber \
-    || err "download failed (is $ZIP an asset of $TAG?)"
-  gh release download "$TAG" --repo "$REPO" --pattern "$SUMS" --dir "$TMP" --clobber \
-    || err "download failed (is $SUMS an asset of $TAG?)"
-  gh release download "$TAG" --repo "$REPO" --pattern "$SIGNATURE" --dir "$TMP" --clobber \
-    || err "download failed (is $SIGNATURE an asset of $TAG?)"
+  local assets=("$ZIP") file
+  if [ "$MODE" = verify ]; then
+    assets=("terraform-provider-algolia_${VERSION}_"{linux,darwin,windows}_{amd64,arm64}.zip
+            "terraform-provider-algolia_${VERSION}_manifest.json")
+  fi
+  gh release download "$TAG" --repo "$REPO" --dir "$TMP" \
+    --pattern "$SUMS" --pattern "$SIGNATURE" "${assets[@]/#/--pattern=}"
 
   local keyring="$TMP/gnupg"
   mkdir -m 0700 "$keyring"
@@ -142,18 +144,24 @@ download_and_verify() {
     || err "signature verification failed for $SUMS"
   info "Checksum signature OK ($SIGNING_KEY_FINGERPRINT)"
 
-  local expected actual
-  expected=$(awk -v file="$ZIP" '$2 == file { print $1 }' "$TMP/$SUMS")
+  for file in "${assets[@]}"; do
+    verify_checksum "$file"
+  done
+}
+
+verify_checksum() {
+  local file="$1" expected actual
+  expected=$(awk -v file="$file" '$2 == file { print $1 }' "$TMP/$SUMS")
   [[ "$expected" =~ ^[[:xdigit:]]{64}$ ]] \
-    || err "$SUMS does not contain exactly one valid checksum for $ZIP"
+    || err "$SUMS does not contain exactly one valid checksum for $file"
   if command -v sha256sum >/dev/null 2>&1; then
-    actual=$(sha256sum "$TMP/$ZIP")
+    actual=$(sha256sum "$TMP/$file")
   else
-    actual=$(shasum -a 256 "$TMP/$ZIP")
+    actual=$(shasum -a 256 "$TMP/$file")
   fi
   actual=${actual%% *}
-  [ "$actual" = "$expected" ] || err "checksum verification failed for $ZIP"
-  info "Archive checksum OK"
+  [ "$actual" = "$expected" ] || err "checksum verification failed for $file"
+  info "Checksum OK: $file"
 }
 
 mirror_block() {
@@ -231,7 +239,9 @@ install_dev() {
 
 download_and_verify
 
-if [ "$MODE" = "dev" ]; then
+if [ "$MODE" = verify ]; then
+  exit 0
+elif [ "$MODE" = "dev" ]; then
   install_dev
 else
   install_mirror
